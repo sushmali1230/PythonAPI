@@ -562,8 +562,9 @@ SENTENCE_FORMATION = {
             "I can greet you, answer basic English questions, spell words, convert numbers "
             "to words, identify parts of speech, show verb forms, give plural nouns, form "
             "simple English sentences, perform arithmetic operations, find distances, "
-            "best routes, and directions using OpenStreetMap, and report current or "
-            "upcoming weather conditions."
+            "best routes, and directions using OpenStreetMap, report current or upcoming "
+            "weather conditions, look up tourist attractions, hotels, restaurants, and routes, "
+            "and fetch general, political, sports, and finance news."
         ),
         "empty_input": "Please type a word, number, or sentence so I can respond to you.",
         "number_response": "The number {number} in English words is {words}.",

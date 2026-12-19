@@ -10,9 +10,14 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from Dictionaries.MainDictionary import (
     getArithmeticsData,
+    getFinanceNewsData,
+    getGeneralNewsData,
     getLanguageData,
     getLocationsData,
+    getPoliticalNewsData,
     getResponse,
+    getSportsNewsData,
+    getTouristData,
     getWeatherData,
 )
 

@@ -11,7 +11,12 @@ if __package__ in (None, ""):
 
 from Dictionaries.Language import LanguageDictionary as lang
 from Dictionaries.Locations import LocationMapping as locations
+from Dictionaries.Locations import TouristData as tourist
 from Dictionaries.Maths import ArithmeticsDictionary as maths
+from Dictionaries.News import FinanceNews as finance_news
+from Dictionaries.News import GeneralNews as general_news
+from Dictionaries.News import PoliticalNews as news
+from Dictionaries.News import SportsNews as sports_news
 from Dictionaries.Weather import WeatherData as weather
 
 TEMPLATES = lang.SENTENCE_FORMATION["templates"]
@@ -73,6 +78,31 @@ def getArithmeticsData() -> dict:
 def getLocationsData() -> dict:
     """Return the OpenStreetMap location mapping configuration and templates."""
     return locations.LOCATION_DATA
+
+
+def getTouristData() -> dict:
+    """Return the OpenStreetMap Overpass tourism configuration and templates."""
+    return tourist.TOURIST_DATA
+
+
+def getPoliticalNewsData() -> dict:
+    """Return the FreeNewsApi.io political news configuration and templates."""
+    return news.NEWS_DATA
+
+
+def getSportsNewsData() -> dict:
+    """Return the FreeNewsApi.io sports news configuration and templates."""
+    return sports_news.SPORTS_NEWS_DATA
+
+
+def getFinanceNewsData() -> dict:
+    """Return the FreeNewsApi.io finance news configuration and templates."""
+    return finance_news.FINANCE_NEWS_DATA
+
+
+def getGeneralNewsData() -> dict:
+    """Return the FreeNewsApi.io general news configuration and templates."""
+    return general_news.GENERAL_NEWS_DATA
 
 
 def getWeatherData() -> dict:
@@ -1046,8 +1076,171 @@ def _handle_weather_request(raw_input: str, client_ip: str | None = None) -> str
     )
 
 
+def _handle_tourism_request(raw_input: str, client_ip: str | None = None) -> str | None:
+    """Handle tourism queries (attractions, hotels, restaurants, routes) via Overpass API."""
+    cleaned = raw_input.strip().rstrip("?!.").strip()
+    if not cleaned:
+        return None
+    lowered = cleaned.lower()
+
+    # Keep dictionary/sentence queries untouched
+    if re.fullmatch(
+        r"(?:define|spell|plural\s+of|what\s+is|identify|part\s+of\s+speech\s+of|make\s+a\s+sentence\s+with|sentence\s+with)\s+(?:tourism|tourist|hotel|hotels|restaurant|restaurants|attraction|attractions|museum|cafe)",
+        lowered,
+    ) or re.fullmatch(
+        r"is\s+(?:tourism|tourist|hotel|restaurant|attraction|museum|cafe)\s+(?:a|an)\s+[a-z]+",
+        lowered,
+    ):
+        return None
+
+    # Leave point-to-point "route from A to B" / "route between A and B" to LocationMapping
+    if re.search(r"\b(?:from\s+.+?\s+to|between\s+.+?\s+and)\b", lowered):
+        return None
+
+    category: str | None = None
+    if re.search(
+        r"\b(?:hotels?|resorts?|hostels?|guest\s*houses?|motels?|stays?|accommodation|where\s+to\s+stay)\b",
+        lowered,
+    ):
+        category = "hotels"
+    elif re.search(
+        r"\b(?:restaurants?|cafes?|eateries|food\s+places?|dining|where\s+to\s+eat|best\s+food)\b",
+        lowered,
+    ):
+        category = "restaurants"
+    elif re.search(
+        r"\b(?:tourist\s+routes?|hiking\s+routes?|walking\s+routes?|cycling\s+routes?|bike\s+routes?|scenic\s+routes?|trails?)\b",
+        lowered,
+    ):
+        category = "routes"
+    elif re.search(
+        r"\b(?:attractions?|places\s+to\s+visit|tourist\s+places?|tourist\s+spots?|sightseeing|what\s+to\s+see|things\s+to\s+do|museums?|monuments?|landmarks?)\b",
+        lowered,
+    ):
+        category = "attractions"
+    elif re.search(
+        r"\b(?:tourism|tourist\s+guide|tourist\s+info|tourist\s+data|travel\s+guide|trip\s+to|visit)\b",
+        lowered,
+    ):
+        category = "overview"
+
+    if not category:
+        return None
+
+    # Extract optional location after in/at/for/of/near/around/to
+    place_name: str | None = None
+    loc_match = re.search(
+        r"\b(?:in|at|for|of|near|around|to)\s+([A-Za-z][A-Za-z0-9\s,.'-]{1,60})$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if loc_match:
+        extracted = loc_match.group(1).strip(" ,.-")
+        if extracted.lower() not in _SELF_LOCATION_PHRASES:
+            place_name = extracted
+
+    if category == "overview":
+        return tourist.get_tourism_overview_response(
+            place_name=place_name,
+            client_ip=client_ip,
+        )
+    return tourist.get_tourist_category_response(
+        category=category,
+        place_name=place_name,
+        client_ip=client_ip,
+    )
+
+
+def _handle_news_request(raw_input: str) -> str | None:
+    """Handle political and sports news requests via FreeNewsApi.io."""
+    cleaned = raw_input.strip().rstrip("?!.").strip()
+    if not cleaned:
+        return None
+    lowered = cleaned.lower()
+
+    # Keep dictionary/sentence queries untouched
+    if re.fullmatch(
+        r"(?:define|spell|plural\s+of|what\s+is|identify|part\s+of\s+speech\s+of|make\s+a\s+sentence\s+with|sentence\s+with)\s+(?:news|politics|political|election|elections|sports?|cricket|football|soccer|tennis|basketball|finance|financial|business|economy|stocks?|market)",
+        lowered,
+    ) or re.fullmatch(
+        r"is\s+(?:news|politics|political|election|sport|sports|cricket|football|tennis|finance|business|economy)\s+(?:a|an)\s+[a-z]+",
+        lowered,
+    ):
+        return None
+
+    has_news_intent = bool(
+        re.search(r"\b(?:news|headlines?|updates?|scores?)\b", lowered)
+    )
+    has_political_intent = bool(
+        re.search(
+            r"\b(?:politic(?:s|al)?|elections?|government|parliament|senate|congress)\b",
+            lowered,
+        )
+    )
+    has_sports_intent = bool(
+        re.search(
+            r"\b(?:sports?|cricket|football|soccer|tennis|basketball|hockey|olympics?|ipl|fifa|nba|f1|formula\s*1|badminton|golf|baseball)\b",
+            lowered,
+        )
+    )
+    has_finance_intent = bool(
+        re.search(
+            r"\b(?:financ(?:e|ial)|business|economy|economic|stocks?|share\s*market|stock\s*market|crypto|bitcoin|banking|markets?)\b",
+            lowered,
+        )
+    )
+
+    if not has_news_intent:
+        return None
+
+    # Extract optional country ("in India", "from US") and optional topic keyword ("about cricket")
+    country: str | None = None
+    country_match = re.search(
+        r"\b(?:in|from|for|of)\s+([A-Za-z\s]{2,30})$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if country_match:
+        candidate = country_match.group(1).strip()
+        if news.normalize_country_code(candidate):
+            country = candidate
+
+    keyword: str | None = None
+    about_match = re.search(
+        r"\b(?:about|on|regarding)\s+([A-Za-z0-9\s-]{2,40}?)(?:\s+(?:in|from|for|of)\s+[A-Za-z\s]{2,30})?$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if about_match:
+        kw_candidate = about_match.group(1).strip()
+        if kw_candidate.lower() not in (
+            "politics", "political", "sports", "sport", "finance", "financial",
+            "general", "world", "latest", "news",
+        ):
+            keyword = kw_candidate
+
+    if has_finance_intent and not has_political_intent and not has_sports_intent:
+        return finance_news.get_finance_news_response(country=country, keyword=keyword)
+
+    if has_sports_intent and not has_political_intent:
+        # If user wrote e.g. "cricket news in India" without "about", filter title by the sport name
+        if keyword is None:
+            sport_kw_match = re.search(
+                r"\b(cricket|football|soccer|tennis|basketball|hockey|olympics|ipl|fifa|nba|badminton|golf|baseball)\b",
+                lowered,
+            )
+            if sport_kw_match:
+                keyword = sport_kw_match.group(1)
+        return sports_news.get_sports_news_response(country=country, keyword=keyword)
+
+    if has_political_intent:
+        return news.get_political_news_response(country=country, keyword=keyword)
+
+    return general_news.get_general_news_response(country=country, keyword=keyword)
+
+
 def getResponse(user_input: str, client_ip: str | None = None) -> str:
-    """Process user input using Language, Arithmetics, Location, and Weather dictionaries."""
+    """Process user input using Language, Arithmetics, Location, Weather, Tourist, and News dictionaries."""
     if not isinstance(user_input, str) or not user_input.strip():
         return TEMPLATES["empty_input"]
 
@@ -1061,7 +1254,9 @@ def getResponse(user_input: str, client_ip: str | None = None) -> str:
 
     for handler in (
         lambda: _handle_arithmetic_request(normalized, user_input),
+        lambda: _handle_news_request(user_input),
         lambda: _handle_weather_request(user_input, client_ip=client_ip),
+        lambda: _handle_tourism_request(user_input, client_ip=client_ip),
         lambda: _handle_location_request(user_input),
         lambda: _handle_sentence_request(normalized),
         lambda: _handle_category_listing(normalized),
