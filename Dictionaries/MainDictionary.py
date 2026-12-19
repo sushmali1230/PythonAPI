@@ -12,6 +12,7 @@ if __package__ in (None, ""):
 from Dictionaries.Language import LanguageDictionary as lang
 from Dictionaries.Locations import LocationMapping as locations
 from Dictionaries.Maths import ArithmeticsDictionary as maths
+from Dictionaries.Weather import WeatherData as weather
 
 TEMPLATES = lang.SENTENCE_FORMATION["templates"]
 PUNCTUATION = lang.SENTENCE_FORMATION["punctuation"]
@@ -72,6 +73,11 @@ def getArithmeticsData() -> dict:
 def getLocationsData() -> dict:
     """Return the OpenStreetMap location mapping configuration and templates."""
     return locations.LOCATION_DATA
+
+
+def getWeatherData() -> dict:
+    """Return the weather API configuration, codes, and response templates."""
+    return weather.WEATHER_DATA
 
 
 def _normalize_text(text: str) -> str:
@@ -952,8 +958,96 @@ def _handle_location_request(raw_input: str) -> str | None:
     return None
 
 
-def getResponse(user_input: str) -> str:
-    """Process user input using Language, Arithmetics, and Location dictionaries."""
+_SELF_LOCATION_PHRASES = {
+    "me", "here", "my location", "current location", "my current location",
+    "this location", "my city", "this city", "my area", "this area",
+    "my place", "ip location", "my ip", "network location",
+}
+
+
+def _handle_weather_request(raw_input: str, client_ip: str | None = None) -> str | None:
+    """Handle present and future weather queries using WeatherData."""
+    cleaned = raw_input.strip().rstrip("?!.").strip()
+    if not cleaned:
+        return None
+    lowered = cleaned.lower()
+
+    # Keep dictionary/sentence queries untouched (e.g. "what is weather", "define rain")
+    if re.fullmatch(
+        r"(?:define|spell|plural\s+of|what\s+is|identify|part\s+of\s+speech\s+of|make\s+a\s+sentence\s+with|sentence\s+with)\s+(?:weather|temperature|forecast|humidity|rain|climate)",
+        lowered,
+    ) or re.fullmatch(
+        r"is\s+(?:weather|temperature|forecast|humidity|rain|climate)\s+(?:a|an)\s+[a-z]+",
+        lowered,
+    ):
+        return None
+
+    has_weather_intent = bool(
+        re.search(
+            r"\b(?:weather|forecast|temperature|temp|humidity|will\s+it\s+rain|is\s+it\s+raining|going\s+to\s+rain|rain\s+(?:today|tomorrow|in|at|for))\b",
+            lowered,
+        )
+    )
+    if not has_weather_intent:
+        return None
+
+    # Determine timeframe and number of forecast days
+    timeframe = "current"
+    days = 5
+    days_match = re.search(r"\b(?:next\s+)?(\d{1,2})[- ]?days?\b", lowered)
+    if re.search(r"\btomorrow(?:'s)?\b", lowered):
+        timeframe = "tomorrow"
+        days = 2
+    elif days_match:
+        timeframe = "forecast"
+        days = max(1, min(int(days_match.group(1)), 7))
+    elif re.search(r"\b(?:this\s+week|next\s+week|weekly|week)\b", lowered):
+        timeframe = "forecast"
+        days = 7
+    elif re.search(r"\b(?:forecast|future|upcoming|next\s+few\s+days)\b", lowered):
+        timeframe = "forecast"
+        days = 5
+    elif re.search(r"\btoday(?:'s)?\b", lowered):
+        timeframe = "today"
+        days = 1
+
+    # Extract optional location name after in/at/for/of/near
+    place_name: str | None = None
+    strip_trailing_time = (
+        r"\s+(?:(?:for|on|in)\s+)?(?:right\s+now|currently|now|today(?:'s)?|tomorrow(?:'s)?|"
+        r"this\s+week|next\s+week|weekly|(?:the\s+)?next\s+\d{1,2}\s+days?|"
+        r"(?:the\s+)?next\s+few\s+days?|forecast)$"
+    )
+    candidate_text = re.sub(strip_trailing_time, "", cleaned, flags=re.IGNORECASE).strip()
+    candidate_text = re.sub(strip_trailing_time, "", candidate_text, flags=re.IGNORECASE).strip()
+
+    loc_match = re.search(
+        r"\b(?:in|at|for|of|near)\s+([A-Za-z][A-Za-z0-9\s,.'-]{1,60})$",
+        candidate_text,
+        flags=re.IGNORECASE,
+    )
+    if loc_match:
+        extracted = loc_match.group(1).strip(" ,.-")
+        # Strip leftover leading articles/time words like "the next 3 days in ..."
+        extracted = re.sub(
+            r"^(?:the\s+)?(?:next\s+\d{1,2}\s+days?|next\s+few\s+days?|this\s+week|week|today|tomorrow|future)\s*(?:in|at|for)?\s*",
+            "",
+            extracted,
+            flags=re.IGNORECASE,
+        ).strip()
+        if extracted and extracted.lower() not in _SELF_LOCATION_PHRASES:
+            place_name = extracted
+
+    return weather.get_weather_response(
+        place_name=place_name,
+        timeframe=timeframe,
+        days=days,
+        client_ip=client_ip,
+    )
+
+
+def getResponse(user_input: str, client_ip: str | None = None) -> str:
+    """Process user input using Language, Arithmetics, Location, and Weather dictionaries."""
     if not isinstance(user_input, str) or not user_input.strip():
         return TEMPLATES["empty_input"]
 
@@ -967,6 +1061,7 @@ def getResponse(user_input: str) -> str:
 
     for handler in (
         lambda: _handle_arithmetic_request(normalized, user_input),
+        lambda: _handle_weather_request(user_input, client_ip=client_ip),
         lambda: _handle_location_request(user_input),
         lambda: _handle_sentence_request(normalized),
         lambda: _handle_category_listing(normalized),

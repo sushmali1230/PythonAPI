@@ -13,17 +13,31 @@ from Dictionaries.MainDictionary import (
     getLanguageData,
     getLocationsData,
     getResponse,
+    getWeatherData,
 )
 
 
-def process_input(user_input: str) -> str:
+def process_input(user_input: str, client_ip: str | None = None) -> str:
     """Send input to MainDictionary.getResponse and return the formed sentence."""
-    return getResponse(user_input)
+    return getResponse(user_input, client_ip=client_ip)
+
+
+def _extract_client_ip(request) -> str | None:
+    """Extract caller IP from proxy headers or socket address."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        first_ip = forwarded.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+    return request.client.host if request.client else None
 
 
 def create_app():
     """Build and return the FastAPI application instance."""
-    from fastapi import FastAPI, HTTPException
+    from fastapi import FastAPI, HTTPException, Request
     from fastapi.middleware.cors import CORSMiddleware
     from pydantic import BaseModel, Field
 
@@ -61,12 +75,16 @@ def create_app():
     )
 
     @api.post("/ask", response_model=AskResponse)
-    def ask(payload: AskRequest) -> AskResponse:
+    def ask(payload: AskRequest, request: Request) -> AskResponse:
         """Process user input through MainDictionary and return the response."""
         message = payload.message.strip()
         if not message:
             raise HTTPException(status_code=400, detail="message must not be empty.")
-        return AskResponse(input=message, response=process_input(message))
+        client_ip = _extract_client_ip(request)
+        return AskResponse(
+            input=message,
+            response=process_input(message, client_ip=client_ip),
+        )
 
     return api
 
