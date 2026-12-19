@@ -10,6 +10,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, str(project_root))
 
 from Dictionaries.Language import LanguageDictionary as lang
+from Dictionaries.Locations import LocationMapping as locations
 from Dictionaries.Maths import ArithmeticsDictionary as maths
 
 TEMPLATES = lang.SENTENCE_FORMATION["templates"]
@@ -66,6 +67,11 @@ def getLanguageData() -> dict:
 def getArithmeticsData() -> dict:
     """Return the complete arithmetic operations dictionary data."""
     return maths.ARITHMETICS_DATA
+
+
+def getLocationsData() -> dict:
+    """Return the OpenStreetMap location mapping configuration and templates."""
+    return locations.LOCATION_DATA
 
 
 def _normalize_text(text: str) -> str:
@@ -822,8 +828,132 @@ def _handle_arithmetic_request(normalized: str, raw_input: str) -> str | None:
     return None
 
 
+def _extract_travel_mode(text: str) -> tuple[str, str]:
+    """Extract an optional leading or trailing travel mode from a location query."""
+    mode = "driving"
+    cleaned = text.strip()
+
+    leading = re.match(
+        r"^(driving|drive|walking|walk|cycling|cycle|bike|bicycle|car)\s+",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if leading:
+        mode = leading.group(1).lower()
+        cleaned = cleaned[leading.end():].strip()
+
+    trailing = re.search(
+        r"\s+(?:by\s+(?:car|drive|driving|walk|walking|foot|bike|bicycle|cycle|cycling)|on\s+foot)$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if trailing:
+        mode_word = re.search(
+            r"(car|drive|driving|walk|walking|foot|bike|bicycle|cycle|cycling)",
+            trailing.group(0),
+            flags=re.IGNORECASE,
+        )
+        if mode_word:
+            mode = mode_word.group(1).lower()
+        cleaned = cleaned[: trailing.start()].strip()
+
+    return cleaned, mode
+
+
+def _handle_location_request(raw_input: str) -> str | None:
+    """Handle distance, best route, directions, and coordinate queries via OpenStreetMap."""
+    cleaned = raw_input.strip().rstrip("?!.").strip()
+    if not cleaned:
+        return None
+
+    # Strip polite leading phrases before checking travel mode
+    cleaned = re.sub(
+        r"^(?:please\s+|can you\s+|could you\s+|tell me\s+|show me\s+|give me\s+|what is\s+|what's\s+)?(?:the\s+)?",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    cleaned, mode = _extract_travel_mode(cleaned)
+
+    # 1. Directions: "directions from A to B", "how to go from A to B", "navigate from A to B"
+    dir_patterns = (
+        r"^(?:turn[- ]by[- ]turn\s+)?directions?\s+from\s+(.+?)\s+to\s+(.+)$",
+        r"^(?:how\s+(?:to|do\s+i|can\s+i)\s+(?:go|get|travel|drive|walk|cycle)\s+)?from\s+(.+?)\s+to\s+(.+)$",
+        r"^(?:navigate|guide\s+me)\s+from\s+(.+?)\s+to\s+(.+)$",
+        r"^directions?\s+between\s+(.+?)\s+and\s+(.+)$",
+    )
+    for pattern in dir_patterns:
+        match = re.fullmatch(pattern, cleaned, flags=re.IGNORECASE)
+        if match:
+            origin, destination = match.group(1).strip(), match.group(2).strip()
+            return locations.get_directions_response(origin, destination, mode=mode)
+
+    # 2. Best route: "best route from A to B", "fastest route between A and B", "route from A to B"
+    route_patterns = (
+        r"^(?:best|fastest|shortest|optimal|recommended)?\s*routes?\s+from\s+(.+?)\s+to\s+(.+)$",
+        r"^(?:best|fastest|shortest|optimal|recommended)?\s*routes?\s+between\s+(.+?)\s+and\s+(.+)$",
+    )
+    for pattern in route_patterns:
+        match = re.fullmatch(pattern, cleaned, flags=re.IGNORECASE)
+        if match:
+            origin, destination = match.group(1).strip(), match.group(2).strip()
+            return locations.get_best_route_response(origin, destination, mode=mode)
+
+    # 3. Distance: "distance from A to B", "distance between A and B", "how far is B from A"
+    dist_from_to = re.fullmatch(
+        r"^(?:road\s+|driving\s+|walking\s+|cycling\s+)?distance\s+from\s+(.+?)\s+to\s+(.+)$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if dist_from_to:
+        origin, destination = dist_from_to.group(1).strip(), dist_from_to.group(2).strip()
+        return locations.get_distance_response(origin, destination, mode=mode)
+
+    dist_between = re.fullmatch(
+        r"^(?:road\s+|driving\s+|walking\s+|cycling\s+)?distance\s+between\s+(.+?)\s+and\s+(.+)$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if dist_between:
+        origin, destination = dist_between.group(1).strip(), dist_between.group(2).strip()
+        return locations.get_distance_response(origin, destination, mode=mode)
+
+    how_far_from = re.fullmatch(
+        r"^how\s+far\s+is\s+(.+?)\s+from\s+(.+)$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if how_far_from:
+        destination, origin = how_far_from.group(1).strip(), how_far_from.group(2).strip()
+        return locations.get_distance_response(origin, destination, mode=mode)
+
+    how_far_to = re.fullmatch(
+        r"^how\s+far\s+is\s+(.+?)\s+to\s+(.+)$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if how_far_to:
+        origin, destination = how_far_to.group(1).strip(), how_far_to.group(2).strip()
+        return locations.get_distance_response(origin, destination, mode=mode)
+
+    # 4. Coordinates / location lookup: "coordinates of Paris", "where is Eiffel Tower"
+    coord_match = re.fullmatch(
+        r"^(?:coordinates?|location|lat(?:itude)?\s+and\s+lon(?:gitude)?)\s+(?:of|for)\s+(.+)$",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if coord_match:
+        return locations.get_location_coordinates_response(coord_match.group(1).strip())
+
+    where_match = re.fullmatch(r"^where\s+is\s+(.+)$", cleaned, flags=re.IGNORECASE)
+    if where_match:
+        return locations.get_location_coordinates_response(where_match.group(1).strip())
+
+    return None
+
+
 def getResponse(user_input: str) -> str:
-    """Process user input using LanguageDictionary and ArithmeticsDictionary."""
+    """Process user input using Language, Arithmetics, and Location dictionaries."""
     if not isinstance(user_input, str) or not user_input.strip():
         return TEMPLATES["empty_input"]
 
@@ -837,6 +967,7 @@ def getResponse(user_input: str) -> str:
 
     for handler in (
         lambda: _handle_arithmetic_request(normalized, user_input),
+        lambda: _handle_location_request(user_input),
         lambda: _handle_sentence_request(normalized),
         lambda: _handle_category_listing(normalized),
         lambda: _handle_dictionary_query(normalized),

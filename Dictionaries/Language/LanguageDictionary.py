@@ -561,7 +561,8 @@ SENTENCE_FORMATION = {
         "help": (
             "I can greet you, answer basic English questions, spell words, convert numbers "
             "to words, identify parts of speech, show verb forms, give plural nouns, form "
-            "simple English sentences, and perform arithmetic operations."
+            "simple English sentences, perform arithmetic operations, and find distances, "
+            "best routes, and directions using OpenStreetMap."
         ),
         "empty_input": "Please type a word, number, or sentence so I can respond to you.",
         "number_response": "The number {number} in English words is {words}.",
