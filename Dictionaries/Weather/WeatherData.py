@@ -173,6 +173,7 @@ def get_ip_location(client_ip: str | None = None) -> dict:
             city = (data.get("city") or "").strip()
             region = (data.get("region") or "").strip()
             country = (data.get("country") or "").strip()
+            country_code = (data.get("country_code") or "").strip().lower()
         else:
             if data.get("error"):
                 continue
@@ -181,6 +182,7 @@ def get_ip_location(client_ip: str | None = None) -> dict:
             city = (data.get("city") or "").strip()
             region = (data.get("region") or "").strip()
             country = (data.get("country_name") or "").strip()
+            country_code = (data.get("country_code") or "").strip().lower()
 
         if lat is None or lon is None:
             continue
@@ -189,6 +191,8 @@ def get_ip_location(client_ip: str | None = None) -> dict:
         label = ", ".join(dict.fromkeys(parts)) if parts else "your current location"
         result = {
             "label": label,
+            "country": country,
+            "country_code": country_code,
             "lat": float(lat),
             "lon": float(lon),
             "source": "ip",

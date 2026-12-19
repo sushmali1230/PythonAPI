@@ -1151,8 +1151,8 @@ def _handle_tourism_request(raw_input: str, client_ip: str | None = None) -> str
     )
 
 
-def _handle_news_request(raw_input: str) -> str | None:
-    """Handle political and sports news requests via FreeNewsApi.io."""
+def _handle_news_request(raw_input: str, client_ip: str | None = None) -> str | None:
+    """Handle general, political, sports, and finance news via FreeNewsApi.io."""
     cleaned = raw_input.strip().rstrip("?!.").strip()
     if not cleaned:
         return None
@@ -1193,16 +1193,20 @@ def _handle_news_request(raw_input: str) -> str | None:
     if not has_news_intent:
         return None
 
-    # Extract optional country ("in India", "from US") and optional topic keyword ("about cricket")
+    # Extract optional country/region ("in India", "from US", "in Mumbai") and optional topic keyword
     country: str | None = None
     country_match = re.search(
-        r"\b(?:in|from|for|of)\s+([A-Za-z\s]{2,30})$",
+        r"\b(?:in|from|for|of)\s+([A-Za-z][A-Za-z\s.-]{1,35})$",
         cleaned,
         flags=re.IGNORECASE,
     )
     if country_match:
-        candidate = country_match.group(1).strip()
-        if news.normalize_country_code(candidate):
+        candidate = country_match.group(1).strip(" .,-")
+        non_region_phrases = _SELF_LOCATION_PHRASES | {
+            "today", "tomorrow", "yesterday", "now", "the world", "world",
+            "the day", "day", "the week", "week",
+        }
+        if candidate.lower() not in non_region_phrases:
             country = candidate
 
     keyword: str | None = None
@@ -1220,7 +1224,9 @@ def _handle_news_request(raw_input: str) -> str | None:
             keyword = kw_candidate
 
     if has_finance_intent and not has_political_intent and not has_sports_intent:
-        return finance_news.get_finance_news_response(country=country, keyword=keyword)
+        return finance_news.get_finance_news_response(
+            country=country, keyword=keyword, client_ip=client_ip
+        )
 
     if has_sports_intent and not has_political_intent:
         # If user wrote e.g. "cricket news in India" without "about", filter title by the sport name
@@ -1231,12 +1237,18 @@ def _handle_news_request(raw_input: str) -> str | None:
             )
             if sport_kw_match:
                 keyword = sport_kw_match.group(1)
-        return sports_news.get_sports_news_response(country=country, keyword=keyword)
+        return sports_news.get_sports_news_response(
+            country=country, keyword=keyword, client_ip=client_ip
+        )
 
     if has_political_intent:
-        return news.get_political_news_response(country=country, keyword=keyword)
+        return news.get_political_news_response(
+            country=country, keyword=keyword, client_ip=client_ip
+        )
 
-    return general_news.get_general_news_response(country=country, keyword=keyword)
+    return general_news.get_general_news_response(
+        country=country, keyword=keyword, client_ip=client_ip
+    )
 
 
 def getResponse(user_input: str, client_ip: str | None = None) -> str:
@@ -1254,7 +1266,7 @@ def getResponse(user_input: str, client_ip: str | None = None) -> str:
 
     for handler in (
         lambda: _handle_arithmetic_request(normalized, user_input),
-        lambda: _handle_news_request(user_input),
+        lambda: _handle_news_request(user_input, client_ip=client_ip),
         lambda: _handle_weather_request(user_input, client_ip=client_ip),
         lambda: _handle_tourism_request(user_input, client_ip=client_ip),
         lambda: _handle_location_request(user_input),

@@ -7,6 +7,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from Dictionaries.Weather import WeatherData as weather
+
 FREENEWS_BASE_URL = os.getenv("FREENEWS_BASE_URL", "https://api.freenewsapi.io/v1")
 USER_AGENT = os.getenv("NEWS_USER_AGENT", "PythonAPIPoliticalNewsAssistant/1.0")
 REQUEST_TIMEOUT = float(os.getenv("NEWS_REQUEST_TIMEOUT", "10"))
@@ -31,6 +33,18 @@ COUNTRY_CODES = {
     "china": "cn",
     "brazil": "br",
     "russia": "ru",
+    "uae": "ae",
+    "united arab emirates": "ae",
+    "singapore": "sg",
+    "new zealand": "nz",
+    "south africa": "za",
+    "pakistan": "pk",
+    "bangladesh": "bd",
+    "sri lanka": "lk",
+    "nepal": "np",
+    "italy": "it",
+    "spain": "es",
+    "saudi arabia": "sa",
 }
 
 NEWS_TEMPLATES = {
@@ -202,30 +216,65 @@ def fetch_political_news(
     return fetch_topic_news("politics", country=country, keyword=keyword, limit=limit)
 
 
+def resolve_news_region(
+    country: str | None = None,
+    keyword: str | None = None,
+    client_ip: str | None = None,
+) -> tuple[str | None, str | None, str | None, bool]:
+    """Resolve news region from explicit user input or fall back to IP location.
+
+    Returns (country_code, region_label, effective_keyword, from_ip).
+    """
+    if country and country.strip():
+        cleaned = country.strip()
+        code = normalize_country_code(cleaned)
+        if code:
+            label = cleaned.upper() if len(cleaned) <= 3 else cleaned.title()
+            return code, label, keyword, False
+        # Region is a city/state/sub-region: filter by title instead of falling back to IP
+        merged_kw = f"{cleaned} {keyword}".strip() if keyword and keyword.strip() else cleaned
+        return None, cleaned.title(), merged_kw, False
+
+    try:
+        ip_info = weather.get_ip_location(client_ip=client_ip)
+    except weather.WeatherError:
+        return None, None, keyword, False
+
+    ip_code = (ip_info.get("country_code") or "").strip().lower() or None
+    ip_label = (ip_info.get("country") or ip_info.get("label") or "").strip() or None
+    if ip_code and not ip_label:
+        ip_label = ip_code.upper()
+    return ip_code, ip_label, keyword, bool(ip_code or ip_label)
+
+
 def format_topic_news_response(
     topic: str | None,
     topic_label: str,
     country: str | None = None,
     keyword: str | None = None,
     limit: int = 5,
+    client_ip: str | None = None,
 ) -> str:
     """Fetch and format recent news headlines for a given FreeNewsApi.io topic."""
+    country_code, region_label, effective_kw, from_ip = resolve_news_region(
+        country=country,
+        keyword=keyword,
+        client_ip=client_ip,
+    )
     try:
         articles = fetch_topic_news(
-            topic=topic, country=country, keyword=keyword, limit=limit
+            topic=topic,
+            country=country_code,
+            keyword=effective_kw,
+            limit=limit,
         )
     except NewsError as exc:
         return str(exc)
 
     scope_parts: list[str] = []
-    if country and normalize_country_code(country):
-        cleaned_country = country.strip()
-        country_label = (
-            cleaned_country.upper()
-            if len(cleaned_country) <= 3
-            else cleaned_country.title()
-        )
-        scope_parts.append(f"in {country_label}")
+    if region_label:
+        suffix = " (from your IP location)" if from_ip else ""
+        scope_parts.append(f"in {region_label}{suffix}")
     if keyword and keyword.strip():
         scope_parts.append(f"about '{keyword.strip()}'")
     scope = f" {' '.join(scope_parts)}" if scope_parts else ""
@@ -246,6 +295,7 @@ def get_political_news_response(
     country: str | None = None,
     keyword: str | None = None,
     limit: int = 5,
+    client_ip: str | None = None,
 ) -> str:
     """Return a formatted English sentence with recent political news headlines."""
     return format_topic_news_response(
@@ -254,4 +304,5 @@ def get_political_news_response(
         country=country,
         keyword=keyword,
         limit=limit,
+        client_ip=client_ip,
     )

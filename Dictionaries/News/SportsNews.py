@@ -40,6 +40,7 @@ def get_sports_news_response(
     country: str | None = None,
     keyword: str | None = None,
     limit: int = 5,
+    client_ip: str | None = None,
 ) -> str:
     """Return a formatted English sentence with recent sports news headlines."""
     return news_base.format_topic_news_response(
@@ -48,4 +49,5 @@ def get_sports_news_response(
         country=country,
         keyword=keyword,
         limit=limit,
+        client_ip=client_ip,
     )
